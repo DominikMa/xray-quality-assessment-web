@@ -377,7 +377,7 @@
 							>
 						</li>
 						<li>
-							Use the Python application
+							Use the
 							<a
 								href="https://github.com/DominikMa/xray-quality-assessment"
 								target="_blank"
