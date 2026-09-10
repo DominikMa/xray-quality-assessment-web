@@ -11,10 +11,7 @@ import * as tf from '@tensorflow/tfjs';
  * @param dataSet - Pre-parsed DICOM dataset from dicomParser
  * @returns Extracted pixel data as Uint16Array with metadata
  */
-export async function extractPixelData(
-	dataSet: dicomParser.DataSet
-): Promise<tf.Tensor2D> {
-
+export async function extractPixelData(dataSet: dicomParser.DataSet): Promise<tf.Tensor2D> {
 	// Get image dimensions directly from DICOM tags using correct data types
 	const width = getUint16(dataSet, 'x00280011'); // (0028,0011) Columns - VR: US
 	const height = getUint16(dataSet, 'x00280010'); // (0028,0010) Rows - VR: US
@@ -32,9 +29,18 @@ export async function extractPixelData(
 		throw new Error('Pixel data not found in DICOM file');
 	}
 
-	// Extract pixel data based on bits allocated
-	let pixelData: Uint16Array;
-	if (bitsAllocated === 16) {
+	// Encapsulated Pixel Data contains compressed frame bytes, not native samples.
+	// Decode it before constructing the image tensor.
+	let pixelData: Uint8Array | Int8Array | Uint16Array | Int16Array;
+	if (pixelDataElement.encapsulatedPixelData) {
+		pixelData = await decodeCompressedPixelData(
+			dataSet,
+			pixelDataElement,
+			height,
+			width,
+			bitsAllocated
+		);
+	} else if (bitsAllocated === 16) {
 		// Create Uint16Array view of the pixel data
 		const pixelDataOffset = pixelDataElement.dataOffset;
 		const pixelDataLength = pixelDataElement.length;
@@ -69,6 +75,80 @@ export async function extractPixelData(
 
 	// Return the normalized 2D tensor
 	return imageTensor;
+}
+
+/**
+ * Decodes the first (and, for this application, only) encapsulated image frame.
+ */
+async function decodeCompressedPixelData(
+	dataSet: dicomParser.DataSet,
+	pixelDataElement: dicomParser.Element,
+	height: number,
+	width: number,
+	bitsAllocated: number
+): Promise<Uint8Array | Int8Array | Uint16Array | Int16Array> {
+	// Codecs include several WASM decoders, so only load them when an
+	// encapsulated image actually needs decompression.
+	const { default: dicomCodec } = await import('@cornerstonejs/dicom-codec');
+	const transferSyntaxUID = getString(dataSet, 'x00020010'); // (0002,0010) Transfer Syntax UID
+	if (!transferSyntaxUID) {
+		throw new Error('Missing Transfer Syntax UID for compressed DICOM pixel data');
+	}
+	if (!dicomCodec.hasCodec(transferSyntaxUID)) {
+		throw new Error(`Unsupported compressed DICOM transfer syntax: ${transferSyntaxUID}`);
+	}
+
+	const numberOfFrames = Number.parseInt(getString(dataSet, 'x00280008') ?? '1', 10);
+	if (!Number.isFinite(numberOfFrames) || numberOfFrames !== 1) {
+		throw new Error('Multi-frame compressed DICOM images are not supported');
+	}
+
+	const fragments = pixelDataElement.fragments;
+	if (!fragments?.length) {
+		throw new Error('Compressed DICOM pixel data contains no fragments');
+	}
+
+	const compressedFrame = pixelDataElement.basicOffsetTable?.length
+		? dicomParser.readEncapsulatedImageFrame(dataSet, pixelDataElement, 0)
+		: dicomParser.readEncapsulatedPixelDataFromFragments(
+				dataSet,
+				pixelDataElement,
+				0,
+				fragments.length
+			);
+
+	const pixelRepresentation = getUint16(dataSet, 'x00280103') ?? 0;
+	const samplesPerPixel = getUint16(dataSet, 'x00280002') ?? 1;
+	const decoded = await dicomCodec.decode(
+		compressedFrame,
+		{
+			rows: height,
+			columns: width,
+			bitsAllocated,
+			samplesPerPixel,
+			signed: pixelRepresentation === 1,
+			pixelRepresentation
+		},
+		transferSyntaxUID
+	);
+	const pixelData = dicomCodec.getPixelData(
+		decoded.imageFrame,
+		decoded.imageInfo,
+		transferSyntaxUID
+	);
+
+	if (pixelData.length !== height * width * samplesPerPixel) {
+		throw new Error(
+			`Decoded pixel data size does not match image dimensions: expected ${height * width * samplesPerPixel}, got ${pixelData.length}`
+		);
+	}
+
+	if (getString(dataSet, 'x00282110') === '01') {
+		const accessionNumber = getString(dataSet, 'x00080050') ?? '<unknown>';
+		console.warn(`DICOM file ${accessionNumber} has been lossy compressed`);
+	}
+
+	return pixelData;
 }
 
 /**

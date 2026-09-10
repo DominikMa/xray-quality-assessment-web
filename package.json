@@ -42,6 +42,7 @@
 		"vite-plugin-devtools-json": "^1.0.0"
 	},
 	"dependencies": {
+		"@cornerstonejs/dicom-codec": "^1.0.12",
 		"@tensorflow/tfjs": "^4.22.0",
 		"dicom-parser": "^1.8.21",
 		"onnxruntime-web": "^1.24.1"
