@@ -32,3 +32,20 @@ npm run build
 ```
 
 The production build is a static site written to `build/` and configured for deployment below `/xray-quality-assessment-web`.
+
+
+## Citation
+
+If you find this software useful and use it in your work, please cite it as:
+
+```bibtex
+@phdthesis{mairhofer2026intelligent,
+  author = {Mairh{\"o}fer, Dominik},
+  title = {An intelligent {X-ray} assistant: optimizing diagnostic quality and image acquisition in digital radiography},
+  school = {Universit{\"a}t zu L{\"u}beck},
+  year = {2026},
+  type = {Doctoral dissertation},
+  url = {https://epub.uni-luebeck.de/handle/zhb_hl/3648},
+  note = {URN: urn:nbn:de:gbv:841-2026051102}
+}
+```
